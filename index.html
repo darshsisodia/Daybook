@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Daybook</title>
-<meta name="claude:search" content="A minimalist all-in-one daily planner with a habit tracker, calendar, to-do list and budget in rupees. Add habits, events, tasks, expenses and income, and see today at a glance.">
+<meta name="claude:search" content="A minimalist all-in-one daily planner with a habit tracker, calendar, to-do list, exam countdown and budget in rupees that can read a bank statement PDF. Add habits, events, tasks, expenses and income, and see today at a glance.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
 <style>
@@ -145,6 +145,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
 .meter div{transition:width .7s ease}
 .bottle{overflow:hidden}
 .bottle div::before{content:"";position:absolute;left:-50%;width:200%;top:-7px;height:14px;background:radial-gradient(ellipse at 50% 100%,var(--water) 60%,transparent 62%) 0 0/35px 14px repeat-x;animation:wave 2s linear infinite}
+.upload{border:1.5px dashed #565b88;border-radius:16px;padding:18px;margin:14px 0;background:var(--card)}
+.upload h2{margin:0 0 4px}
+.upload input{max-width:100%}
+.scroll{max-height:340px;overflow:auto}
+.flag{color:var(--acc)}
+.exam{display:block}
+.exam .top{display:flex;gap:10px;align-items:center}
+.exam ul{margin:6px 0 0 4px}
 @keyframes wave{to{transform:translateX(35px)}}
 .bottle::after{content:"";position:absolute;left:calc(50% - 3px);top:0;width:6px;height:100%;border-radius:3px;background:var(--water);opacity:0}
 .bottle.pour::after{animation:pour .8s ease-in}
@@ -158,6 +166,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
 <section data-v="today">
   <div class="hero"><div class="scene" id="scene"></div><header><h1 id="hello">Today</h1><p id="date"></p></header></div>
   <div class="bento">
+    <div class="card w6"><h2>Next exam</h2><p id="nextexam" style="margin:0"></p></div>
     <div class="card w4"><h2>Habits</h2><div class="tiles" id="thabits"></div></div>
     <div class="card water"><h2>Water</h2><p id="wcount"></p><div class="bottle"><div id="wfill"></div></div><button id="wless" aria-label="Remove a glass">−</button><button id="wmore">+ Glass</button></div>
     <div class="card w4"><h2>Consistency, last 26 weeks</h2><div class="heat" id="heat"></div><p class="sub" id="heatnote" style="margin:8px 0 0"></p></div>
@@ -216,6 +225,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
     <p><button class="del" id="pdel">Delete this project</button></p>
   </div>
 </section>
+<section data-v="exams" hidden>
+  <h1>Exams</h1><p class="sub">Add each paper, then list the topics to revise.</p>
+  <form id="fex"><input class="grow" id="exname" placeholder="Subject, e.g. Engineering Maths" maxlength="80" required aria-label="Subject"><input type="date" id="exdate" required aria-label="Exam date"><input type="time" id="extime" aria-label="Time, optional"><button class="go">Add</button></form>
+  <ul id="exams"></ul>
+</section>
 <section data-v="goals" hidden>
   <h1>Where you're going in 2027</h1><p class="sub">Small steps count. Tap + as you make progress.</p>
   <form id="fo"><input class="grow" id="gname" placeholder="Goal, e.g. Solve 500 problems" maxlength="80" required aria-label="Goal"><input type="number" id="gtarget" min="1" placeholder="Target" required style="width:110px" aria-label="Target number"><button class="go">Add</button></form>
@@ -223,6 +237,18 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
 </section>
 <section data-v="budget" hidden>
   <h1>Budget</h1>
+  <div class="upload">
+    <h2>Upload bank statement</h2>
+    <p class="sub">PDF from your bank. It is read on this device; only the entries you add are saved.</p>
+    <div class="row"><input type="file" id="pdf" accept="application/pdf,.pdf" aria-label="Bank statement PDF"><input type="password" id="pdfpass" placeholder="PDF password, if any" autocomplete="off" aria-label="PDF password"><button class="go" id="pdfread">Read statement</button></div>
+    <p id="pdfmsg" role="status" style="margin:10px 0 0"></p>
+    <div id="review" hidden>
+      <div class="stats three" id="rstats"></div>
+      <p class="sub" style="margin:10px 0 0">Check the entries against your statement. Tap In or Out to correct one, or untick to skip it.</p>
+      <ul class="scroll" id="rlist"></ul>
+      <div class="row" style="margin-top:10px"><button class="go" id="rsave">Add to budget</button><button id="rcancel">Cancel</button></div>
+    </div>
+  </div>
   <div class="bar"><h2 id="bmon"></h2><button id="bprev" aria-label="Previous month">‹</button><button id="bnext" aria-label="Next month">›</button></div>
   <div class="stats three" id="bstats"></div>
   <label class="lim">Monthly spending limit ₹<input type="number" id="limit" min="0" step="any" placeholder="Not set"></label>
@@ -322,9 +348,15 @@ async function connect(){
   }catch(e){clearTimeout(timer);useLocal()}
 }
 
+function remove(id){
+  const[doc,i]=id.split("#");
+  if(i===undefined)return write(id,null);
+  const tx=items[doc].tx.filter((_,n)=>n!==+i);write(doc,tx.length?{...items[doc],tx}:null);
+}
+
 /* pieces */
 function del(id){
-  const b=h("button",{class:"del"+(armed===id?" arm":""),"aria-label":"Delete",onclick:()=>{if(armed===id){armed=null;write(id,null)}else{armed=id;render();setTimeout(()=>{if(armed===id){armed=null;render()}},3000)}}},armed===id?"Delete?":"✕");
+  const b=h("button",{class:"del"+(armed===id?" arm":""),"aria-label":"Delete",onclick:()=>{if(armed===id){armed=null;remove(id)}else{armed=id;render();setTimeout(()=>{if(armed===id){armed=null;render()}},3000)}}},armed===id?"Delete?":"✕");
   return b;
 }
 const check=(on,label,fn)=>h("button",{class:"chk","aria-pressed":on,"aria-label":label,onclick:fn},on?"✓":"");
@@ -335,11 +367,12 @@ const taskRow=t=>h("li",{class:t.done?"done":""},check(t.done,"Mark "+t.name,()=
 const eventRow=e=>h("li",{},h("div",{class:"main"},e.name,h("small",{},e.time||"All day")),del(e.id));
 const eventsOn=d=>of("event").filter(e=>e.date===d).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
 const stat=(v,l,c)=>h("div",{class:"stat"},h("b",c?{class:c}:{},v),h("span",{},l));
-const monthTx=m=>of("tx").filter(x=>x.date.startsWith(m));
+const allTx=()=>[...of("tx"),...of("stmt").flatMap(d=>d.tx.map((x,i)=>({...x,id:d.id+"#"+i,doc:d.id,i})))];
+const monthTx=m=>allTx().filter(x=>x.date.startsWith(m));
 const sum=(a,t)=>a.filter(x=>x.type===t).reduce((s,x)=>s+x.amt,0);
 
 function render(){
-  renderCf();renderProjects();renderExtras();
+  renderCf();renderProjects();renderExtras();renderExams();
   const now=new Date(),today=key(now);
   const habits=of("habit").sort((a,b)=>a.id.localeCompare(b.id));
   const tasks=of("task").sort((a,b)=>(a.done-b.done)||(a.due||"9999").localeCompare(b.due||"9999"));
@@ -372,11 +405,11 @@ function render(){
   const cells=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>h("span",{},d));
   for(let i=0;i<(new Date(y,m,1).getDay()+6)%7;i++)cells.push(h("div"));
   for(let d=1;d<=new Date(y,m+1,0).getDate();d++){const k=key(new Date(y,m,d));
-    const has=eventsOn(k).length||tasks.some(t=>!t.done&&t.due===k);
+    const has=eventsOn(k).length||of("exam").some(e=>e.date===k)||tasks.some(t=>!t.done&&t.due===k);
     cells.push(h("button",{class:"cell"+(k===today?" today":"")+(has?" has":""),"aria-pressed":k===sel,"aria-label":fmt(k)+(has?", has items":""),onclick:()=>{sel=k;render()}},String(d),h("em")))}
   $("grid").replaceChildren(...cells);
   $("seltitle").textContent=fmt(sel,{weekday:"long",day:"numeric",month:"long"});
-  fill("events",[...eventsOn(sel).map(eventRow),...tasks.filter(t=>t.due===sel).map(taskRow)],"Nothing on this day.");
+  fill("events",[...of("exam").filter(e=>e.date===sel).map(e=>h("li",{},h("div",{class:"main"},e.name+" exam",h("small",{},e.time||"Time not set")))),...eventsOn(sel).map(eventRow),...tasks.filter(t=>t.due===sel).map(taskRow)],"Nothing on this day.");
   /* todo */
   $("tcount").textContent=tasks.filter(t=>!t.done).length+" open · "+tasks.filter(t=>t.done).length+" done";
   fill("tasks",tasks.map(taskRow),"Your list is clear.");
@@ -502,8 +535,148 @@ $("bgo").onclick=()=>{if(breath){stopBreath("4 seconds in, 4 seconds out");retur
   let s=0;const tick=()=>{if(s>=64){stopBreath("Well done");return}if(s%8===0){$("lamp").classList.add("in");$("bmsg").textContent="Breathe in"}if(s%8===4){$("lamp").classList.remove("in");$("bmsg").textContent="Breathe out"}s+=4};
   $("bgo").textContent="Stop";tick();breath=setInterval(tick,4000)};
 
+/* exams */
+const daysTo=d=>Math.round((parse(d)-parse(key(new Date())))/864e5);
+const countdown=d=>{const n=daysTo(d);return n<0?"Done":n===0?"Today":n===1?"Tomorrow":n+" days left"};
+const examsSorted=()=>of("exam").sort((a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||""));
+const topicDraft={};
+function renderExams(){
+  const all=examsSorted(),next=all.filter(x=>daysTo(x.date)>=0),past=all.filter(x=>daysTo(x.date)<0);
+  $("nextexam").textContent=next[0]?next[0].name+" · "+fmt(next[0].date,{weekday:"short",day:"numeric",month:"short"})+" · "+countdown(next[0].date):ready?"No upcoming exams. Add them in Exams.":"Loading…";
+  const active=document.activeElement?.dataset?.exam;
+  fill("exams",[...next,...past].map(x=>{
+    const topics=x.topics||[],done=topics.filter(t=>t.done).length,pct=topics.length?done/topics.length*100:0;
+    const bar=h("div");bar.style.width=pct+"%";
+    const input=h("input",{class:"grow",placeholder:"Add a topic",maxlength:"100","aria-label":"Topic for "+x.name,"data-exam":x.id});
+    input.value=topicDraft[x.id]||"";input.oninput=()=>topicDraft[x.id]=input.value;
+    const form=h("form",{},input,h("button",{class:"pill"},"Add topic"));
+    form.onsubmit=e=>{e.preventDefault();const t=input.value.trim();if(!t||!ready)return;topicDraft[x.id]="";input.value="";patch(x.id,{topics:[...topics,{t,done:false}]})};
+    return h("li",{class:"exam"},
+      h("div",{class:"top"},h("div",{class:"main"},x.name,h("small",{},fmt(x.date,{weekday:"short",day:"numeric",month:"short",year:"numeric"})+(x.time?" · "+x.time:""))),h("span",{class:"amt"},countdown(x.date)),del(x.id)),
+      h("div",{class:"meter"},bar),h("small",{},done+" of "+topics.length+" topics revised"),
+      h("ul",{},...topics.map((t,i)=>h("li",{class:t.done?"done":""},check(t.done,"Revised "+t.t,()=>patch(x.id,{topics:topics.map((y,n)=>n===i?{...y,done:!y.done}:y)})),h("div",{class:"main"},t.t),h("button",{class:"del","aria-label":"Remove "+t.t,onclick:()=>patch(x.id,{topics:topics.filter((_,n)=>n!==i)})},"✕")))),
+      form);
+  }),"No exams yet. Add your first one above.");
+  if(active)document.querySelector('[data-exam="'+active+'"]')?.focus();
+}
+
+/* bank statement */
+const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+const loadScript=src=>new Promise((ok,no)=>{const e=h("script",{src});e.onload=ok;e.onerror=()=>{e.remove();no(new Error("load"))};document.head.append(e)});
+async function pdfLines(data,password){
+  if(!window.pdfjsLib){await loadScript(PDFJS+"pdf.worker.min.js");await loadScript(PDFJS+"pdf.min.js")}
+  pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+"pdf.worker.min.js";
+  const doc=await pdfjsLib.getDocument({data,password}).promise,lines=[];
+  for(let p=1;p<=doc.numPages;p++){
+    const c=await(await doc.getPage(p)).getTextContent(),rows=[];
+    for(const it of c.items){if(!it.str.trim())continue;const x=it.transform[4],y=it.transform[5];
+      let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r)rows.push(r={y,cells:[]});r.cells.push({s:it.str.trim(),x,end:x+it.width})}
+    rows.sort((a,b)=>b.y-a.y).forEach(r=>lines.push(r.cells.sort((a,b)=>a.x-b.x)));
+  }
+  return lines;
+}
+const MONTHS=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+const DATE=/^(?:\d{1,4}\s+)?(\d{1,2})[\/\-. ](\d{1,2}|[A-Za-z]{3,9})[\/\-. ,]+(\d{4}|\d{2})(?!\d)/;
+function readDate(text){
+  const iso=text.match(/^(\d{4})-(\d{2})-(\d{2})/);if(iso)return{date:iso[0],len:iso[0].length};
+  const m=text.match(DATE);if(!m)return null;
+  const d=+m[1],mo=isNaN(m[2])?MONTHS.indexOf(m[2].slice(0,3).toLowerCase())+1:+m[2],y=m[3].length===2?2000+ +m[3]:+m[3];
+  if(!(d>=1&&d<=31&&mo>=1&&mo<=12))return null;
+  return{date:y+"-"+pad(mo)+"-"+pad(d),len:m[0].length};
+}
+const MONEY=/(?<![\d.,\/])-?(?:\d{1,3}(?:,\d{2,3})+|\d+)\.\d{2}(?![\d.\/])(?:\s*\(?(?:CR|DR|Cr|Dr)\b\.?\)?)?/g;
+const CATS=[["Food",/swiggy|zomato|restaurant|cafe|canteen|food|domino|mess/i],["Travel",/uber|ola|rapido|irctc|metro|petrol|fuel|redbus/i],["Study",/college|university|book|course|fees|udemy|exam/i],["Shopping",/amazon|flipkart|myntra|meesho|store|mart/i],["Fun",/netflix|spotify|bookmyshow|steam|hotstar/i],["Bills",/recharge|jio|airtel|electric|bill|rent|broadband/i]];
+function parseStatement(lines){
+  const cols={},rows=[];let prev=null,last=null;
+  for(const cells of lines){
+    const text=cells.map(c=>c.s).join(" ");
+    const d=readDate(text);
+    const found=[];
+    for(const c of cells)for(const m of c.s.matchAll(MONEY)){
+      const end=c.x+(c.end-c.x)*(m.index+m[0].length)/c.s.length;
+      found.push({v:Math.abs(parseFloat(m[0].replace(/,/g,""))),mark:/cr/i.test(m[0])?"in":/dr/i.test(m[0])?"out":"",neg:m[0][0]==="-",end,raw:m[0]});
+    }
+    if(!d){
+      for(const c of cells){const w=c.s.toLowerCase();
+        if(/withdraw|debit/.test(w)&&!/credit/.test(w))cols.out=c.end;
+        if(/deposit|credit/.test(w)&&!/debit|card/.test(w))cols.in=c.end;
+        if(/balance/.test(w))cols.bal=c.end}
+      if(/opening balance|brought forward|b\/f/i.test(text)&&found.length){prev=found[found.length-1].v;last=null;continue}
+      if(last&&!found.length&&!/page|statement|total|balance/i.test(text)&&text.length<60){last.note=(last.note+" "+text).slice(0,120)}
+      last=null;continue;
+    }
+    if(!found.length){last=null;continue}
+    if(/opening balance|brought forward|b\/f/i.test(text)){prev=found[found.length-1].v;continue}
+    let bal=null,amounts=found;
+    if(found.length>1){bal=found[found.length-1];amounts=found.slice(0,-1)}
+    const a=amounts.filter(x=>x.v>0).pop();if(!a)continue;
+    let rest=text.slice(d.len);found.forEach(f=>rest=rest.replace(f.raw," "));
+    const again=readDate(rest.trim());if(again)rest=rest.trim().slice(again.len);
+    const word=rest.match(/(?:^|\s)(CR|DR|Cr|Dr)\.?\s*$/);if(word)rest=rest.slice(0,word.index);
+    let type=a.mark||(a.neg?"out":"")||(word?(word[1].toLowerCase()==="cr"?"in":"out"):"");
+    let col="";if(cols.in&&cols.out)col=Math.abs(a.end-cols.in)<Math.abs(a.end-cols.out)?"in":"out";
+    const b=bal?(bal.mark==="out"||bal.neg?-bal.v:bal.v):null;
+    const row={date:d.date,amt:a.v,type:type||col,sure:!!(type||col),note:rest.replace(/\s+/g," ").trim(),bal:b,prev};
+    rows.push(row);last=row;prev=b;
+  }
+  /* the running balance is the strongest evidence; statements may be oldest or newest first */
+  const near=(x,y)=>Math.abs(x-y)<0.011;
+  const newestFirst=rows.length>1&&rows[0].date>rows[rows.length-1].date;
+  rows.forEach((r,i)=>{
+    const before=newestFirst?(rows[i+1]?.bal??null):r.prev;
+    if(r.bal!==null&&before!==null){
+      if(near(r.bal-before,r.amt)){r.type="in";r.sure=true}
+      else if(near(before-r.bal,r.amt)){r.type="out";r.sure=true}
+    }
+    if(!r.type)r.type="out";
+  });
+  return rows.map(r=>({date:r.date,amt:r.amt,type:r.type,sure:r.sure,use:true,note:r.note.slice(0,80),cat:(CATS.find(c=>c[1].test(r.note))||["Other"])[0]}));
+}
+let draft=[];
+const pdfMsg=t=>$("pdfmsg").textContent=t;
+function renderReview(){
+  $("review").hidden=!draft.length;if(!draft.length)return;
+  const used=draft.filter(x=>x.use),inc=sum(used,"in"),out=sum(used,"out");
+  $("rstats").replaceChildren(stat(money(inc),"incoming ("+used.filter(x=>x.type==="in").length+")"),stat(money(out),"outgoing ("+used.filter(x=>x.type==="out").length+")"),stat(money(inc-out),"net change"));
+  const top=$("rlist").scrollTop;
+  $("rlist").replaceChildren(...draft.map(x=>h("li",{},check(x.use,"Include "+x.note,()=>{x.use=!x.use;renderReview()}),
+    h("div",{class:"main"},x.note||"Entry",h("small",x.sure?{}:{class:"flag"},fmt(x.date,{day:"numeric",month:"short",year:"numeric"})+" · "+x.cat+(x.sure?"":" · check: in or out?"))),
+    h("span",{class:"amt"+(x.type==="in"?" in":"")},money(x.amt)),
+    h("button",{class:"pill",onclick:()=>{x.type=x.type==="in"?"out":"in";x.sure=true;renderReview()}},x.type==="in"?"In":"Out"))));
+  $("rlist").scrollTop=top;
+}
+$("pdfread").onclick=async()=>{
+  const f=$("pdf").files[0];if(!f){pdfMsg("Choose your statement PDF first.");return}
+  draft=[];renderReview();pdfMsg("Reading…");$("pdfread").disabled=true;
+  try{
+    const lines=await pdfLines(new Uint8Array(await f.arrayBuffer()),$("pdfpass").value);
+    draft=parseStatement(lines);$("pdfpass").value="";
+    pdfMsg(draft.length?"Found "+draft.length+" entries.":lines.length?"No transactions recognised. This bank's layout may not be supported yet.":"This PDF has no text, so it is probably a scan. Download the statement from net banking instead.");
+    renderReview();
+  }catch(e){
+    pdfMsg(e.name==="PasswordException"?"This PDF is locked. Enter its password and try again.":e.message==="load"?"The PDF reader didn't load. Check your connection and try again.":"Couldn't read this file. Is it a bank statement PDF?");
+  }
+  $("pdfread").disabled=false;
+};
+$("rcancel").onclick=()=>{draft=[];$("pdf").value="";pdfMsg("");renderReview()};
+$("rsave").onclick=()=>{
+  if(!ready)return;
+  const sig=x=>[x.date,x.amt,x.type,x.note].join("|"),months={};
+  draft.filter(x=>x.use).forEach(x=>(months[x.date.slice(0,7)]||=[]).push({date:x.date,amt:x.amt,type:x.type,note:x.note,cat:x.cat}));
+  let added=0,latest="";
+  for(const[m,list]of Object.entries(months)){
+    const tx=[...(items["stmt-"+m]?.tx||[])],have={};
+    tx.forEach(x=>have[sig(x)]=(have[sig(x)]||0)+1);
+    for(const x of list){if(have[sig(x)]>0)have[sig(x)]--;else{tx.push(x);added++}}
+    write("stmt-"+m,{k:"stmt",tx});if(m>latest)latest=m;
+  }
+  if(latest)bm=parse(latest);
+  draft=[];$("pdf").value="";renderReview();render();
+  pdfMsg(added?"Added "+added+" entries. Showing the latest month below.":"Nothing new to add. These entries are already in your budget.");
+};
+
 /* nav and forms */
-const views={today:"Today",habits:"Habits",calendar:"Calendar",todo:"To-do",cf:"Codeforces",projects:"Projects",goals:"Goals",budget:"Budget"};
+const views={today:"Today",habits:"Habits",calendar:"Calendar",todo:"To-do",cf:"Codeforces",projects:"Projects",exams:"Exams",goals:"Goals",budget:"Budget"};
 for(const[v,label]of Object.entries(views))$("nav").append(h("button",{id:"n-"+v,onclick:()=>{location.hash=v;show(v)}},label));
 function show(v){view=views[v]?v:"today";setTimeout(render);document.querySelectorAll("[data-v]").forEach(s=>s.hidden=s.dataset.v!==view);
   for(const k in views){if(k===view)$("n-"+k).setAttribute("aria-current","page");else $("n-"+k).removeAttribute("aria-current")}scrollTo(0,0)}
@@ -521,6 +694,7 @@ $("cfundo").onclick=()=>{const d=key(new Date());if(ready&&solvedOn(d).length)wr
 on("fc",()=>{const name=$("cname").value.trim();if(!name)return;solve(name,parseInt($("crate").value)||"");$("cname").value=$("crate").value=""});
 on("fg",()=>{const n=parseInt($("cgoal").value),d=key(new Date());if(!(n>0))return;$("cgoal").blur();saveCfg({goals:[...(items.cfg?.goals||[{from:"0000",n:3}]).filter(g=>g.from!==d),{from:d,n}]})});
 on("fo",()=>{const name=$("gname").value.trim(),target=parseInt($("gtarget").value);if(!name||!(target>0))return;add({k:"goal",name,target,now:0});$("gname").value=$("gtarget").value=""});
+on("fex",()=>{const name=$("exname").value.trim(),date=$("exdate").value;if(!name||!date)return;add({k:"exam",name,date,time:$("extime").value,topics:[]});$("exname").value=$("exdate").value=$("extime").value=""});
 on("fp",()=>{const name=$("pname").value.trim();if(!name)return;const id="project-"+Date.now().toString(36);pid=id;write(id,{k:"project",name,due:$("pdue").value});$("pname").value=$("pdue").value=""});
 on("fs",()=>{const name=$("sname").value.trim();if(!name||!pid)return;add({k:"step",pid,name,done:false});$("sname").value=""});
 on("fu",()=>{const text=$("utext").value.trim();if(!text||!pid)return;add({k:"update",pid,text,date:key(new Date())});$("utext").value=""});
