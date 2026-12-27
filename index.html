@@ -274,17 +274,17 @@ const patch=(id,p)=>write(id,{...items[id],...p});
 function setReady(){ready=true;document.querySelectorAll(".go").forEach(b=>b.disabled=false);$("limit").disabled=false}
 function useLocal(){if(ready)return;try{items=JSON.parse(localStorage.getItem(LS))||{}}catch(e){}setReady();status("Saved in this browser only.");seedSpendSense();render()}
 function seedSpendSense(){
-  if(of("project").some(p=>(p.name||"").toLowerCase()==="spendsense"))return;
-  const pid="project-spendsense";
-  write(pid,{k:"project",name:"SpendSense",due:"2027-01-01"});
+  const existing=of("project").find(p=>(p.name||"").toLowerCase()==="spendsense");
+  const pid=existing?.id||"project-spendsense";
+  if(!existing)write(pid,{k:"project",name:"SpendSense",due:"2027-01-01"});
   const steps=[
     ["CSV import module using DictReader",true],
     ["Load and process transaction data with Pandas",true],
     ["Automatic transaction categorization",true],
     ["Income, expense and balance calculations",true],
     ["Category-wise expense analysis",true],
-    ["Monthly spending analysis",true],
-    ["Basic unusual-transaction flagging",true],
+    ["Monthly spending analysis",false],
+    ["Basic unusual-transaction flagging",false],
     ["Recurring expense detection",false],
     ["Set up SQLite database",false],
     ["Store and retrieve transactions",false],
@@ -292,12 +292,14 @@ function seedSpendSense(){
     ["Personalized saving suggestions",false],
     ["Backend integration and end-to-end testing",false]
   ];
-  steps.forEach((x,i)=>write("step-spendsense-"+String(i+1).padStart(2,"0"),{
-    k:"step",pid,name:x[0],done:x[1],doneOn:x[1]?"2026-12-27":""
-  }));
-  write("update-spendsense-2026-12-27",{
+  steps.forEach((x,i)=>{
+    const id="step-spendsense-"+String(i+1).padStart(2,"0");
+    if(!items[id])write(id,{k:"step",pid,name:x[0],done:x[1],doneOn:x[1]?"2026-12-27":""});
+  });
+  const updateId="update-spendsense-2026-12-27";
+  if(!items[updateId])write(updateId,{
     k:"update",pid,date:"2026-12-27",
-    text:"Completed CSV processing, Pandas categorization, income/expense calculations, category-wise and monthly analysis, and basic 3-sigma anomaly flagging. Recurring-payment detection is in progress; SQLite, budgeting, saving insights, integration and testing remain."
+    text:"Completed CSV import, Pandas loading, transaction categorization, income/expense calculations and category-wise expense analysis. Monthly analysis and unusual-transaction detection are still being verified; SQLite, recurring expenses, budgeting, saving insights, integration and testing remain."
   });
 }
 async function connect(){
