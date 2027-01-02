@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Daybook</title>
-<meta name="claude:search" content="A minimalist all-in-one daily planner with a habit tracker, calendar, to-do list, exam countdown and budget in rupees that can read a bank statement PDF. Add habits, events, tasks, expenses and income, and see today at a glance.">
+<meta name="claude:search" content="A minimalist all-in-one daily planner with a habit tracker, calendar, to-do list, exam countdown, study timer and budget in rupees that can read a bank statement PDF. Add habits, events, tasks, expenses and income, and see today at a glance.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap">
 <style>
@@ -153,6 +153,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
 .exam{display:block}
 .exam .top{display:flex;gap:10px;align-items:center}
 .exam ul{margin:6px 0 0 4px}
+.clock{font:600 clamp(44px,12vw,72px)/1.1 var(--disp);font-variant-numeric:tabular-nums;margin:6px 0 12px}
 @keyframes wave{to{transform:translateX(35px)}}
 .bottle::after{content:"";position:absolute;left:calc(50% - 3px);top:0;width:6px;height:100%;border-radius:3px;background:var(--water);opacity:0}
 .bottle.pour::after{animation:pour .8s ease-in}
@@ -167,6 +168,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
   <div class="hero"><div class="scene" id="scene"></div><header><h1 id="hello">Today</h1><p id="date"></p></header></div>
   <div class="bento">
     <div class="card w6"><h2>Next exam</h2><p id="nextexam" style="margin:0"></p></div>
+    <div class="card w6"><h2>Study timer</h2><div class="row"><span id="tsum" style="flex:1"></span><button class="pill" id="ttoggle">Start</button></div></div>
     <div class="card w4"><h2>Habits</h2><div class="tiles" id="thabits"></div></div>
     <div class="card water"><h2>Water</h2><p id="wcount"></p><div class="bottle"><div id="wfill"></div></div><button id="wless" aria-label="Remove a glass">−</button><button id="wmore">+ Glass</button></div>
     <div class="card w4"><h2>Consistency, last 26 weeks</h2><div class="heat" id="heat"></div><p class="sub" id="heatnote" style="margin:8px 0 0"></p></div>
@@ -229,6 +231,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
   <h1>Exams</h1><p class="sub">Add each paper, then list the topics to revise.</p>
   <form id="fex"><input class="grow" id="exname" placeholder="Subject, e.g. Engineering Maths" maxlength="80" required aria-label="Subject"><input type="date" id="exdate" required aria-label="Exam date"><input type="time" id="extime" aria-label="Time, optional"><button class="go">Add</button></form>
   <ul id="exams"></ul>
+</section>
+<section data-v="timer" hidden>
+  <h1>Study timer</h1><p class="sub">Start when you sit down, stop when you finish. It keeps counting if you close the app.</p>
+  <div class="panel" style="text-align:center"><div class="clock" id="clock">00:00:00</div>
+    <form id="ftm" style="justify-content:center"><input class="grow" id="subject" maxlength="60" placeholder="What are you studying? (optional)" aria-label="Subject" style="max-width:320px"><button class="go" id="tstart">Start</button></form>
+    <div class="row" style="justify-content:center"><button id="tdrop" hidden>Discard without saving</button></div>
+    <p class="sub" id="tmsg" role="status" style="margin:10px 0 0"></p></div>
+  <h2>Your study time</h2><div class="stats three" id="tmstats"></div>
+  <h2>Today's sessions</h2><ul id="sessions"></ul>
+  <h2>Last 7 days</h2><ul id="studyweek"></ul>
 </section>
 <section data-v="goals" hidden>
   <h1>Where you're going in 2027</h1><p class="sub">Small steps count. Tap + as you make progress.</p>
@@ -372,7 +384,7 @@ const monthTx=m=>allTx().filter(x=>x.date.startsWith(m));
 const sum=(a,t)=>a.filter(x=>x.type===t).reduce((s,x)=>s+x.amt,0);
 
 function render(){
-  renderCf();renderProjects();renderExtras();renderExams();
+  renderCf();renderProjects();renderExtras();renderExams();renderTimer();
   const now=new Date(),today=key(now);
   const habits=of("habit").sort((a,b)=>a.id.localeCompare(b.id));
   const tasks=of("task").sort((a,b)=>(a.done-b.done)||(a.due||"9999").localeCompare(b.due||"9999"));
@@ -675,8 +687,43 @@ $("rsave").onclick=()=>{
   pdfMsg(added?"Added "+added+" entries. Showing the latest month below.":"Nothing new to add. These entries are already in your budget.");
 };
 
+/* study timer: only the start time is saved, so it survives reloads and syncs */
+const studyOn=d=>items["study-"+d]?.sessions||[];
+const secsOn=d=>studyOn(d).reduce((a,x)=>a+x.secs,0);
+const elapsed=()=>items.timer?Math.max(0,Math.floor((Date.now()-items.timer.start)/1000)):0;
+const dur=n=>n<60?n+" sec":n<3600?Math.floor(n/60)+" min"+(n%60?" "+n%60+" sec":""):Math.floor(n/3600)+" h "+Math.floor(n%3600/60)+" min";
+const hhmm=t=>new Date(t).toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"});
+function startTimer(){if(!ready||items.timer)return;write("timer",{k:"timer",start:Date.now(),subject:$("subject").value.trim()});$("tmsg").textContent=""}
+function stopTimer(){
+  const t=items.timer;if(!ready||!t)return;
+  const secs=elapsed(),d=key(new Date(t.start));
+  if(secs>0)write("study-"+d,{k:"study",date:d,sessions:[...studyOn(d),{start:t.start,secs,subject:t.subject||""}]});
+  write("timer",null);$("subject").value="";$("tmsg").textContent="You studied "+dur(secs)+".";
+}
+function tick(){
+  const n=elapsed(),on=!!items.timer,today=key(new Date());
+  $("clock").textContent=[n/3600,n%3600/60,n%60].map(x=>pad(Math.floor(x))).join(":");
+  $("tsum").textContent=on?"Studying now: "+$("clock").textContent:"Studied today: "+dur(secsOn(today));
+}
+function renderTimer(){
+  const t=items.timer,today=key(new Date());
+  $("tstart").textContent=t?"Stop":"Start";$("ttoggle").textContent=t?"Stop":"Start";
+  $("tdrop").hidden=!t;$("subject").disabled=!!t;if(t)$("subject").value=t.subject||"";
+  if(t)$("tmsg").textContent="Started at "+hhmm(t.start)+(elapsed()>21600?". Running over 6 hours: discard it if you forgot to stop.":"");
+  const days=[];for(let i=0;i<7;i++){const d=new Date();d.setDate(d.getDate()-i);days.push(key(d))}
+  $("tmstats").replaceChildren(stat(dur(secsOn(today)),"today"),stat(dur(days.reduce((a,d)=>a+secsOn(d),0)),"last 7 days"),stat(dur(of("study").reduce((a,x)=>a+secsOn(x.date),0)),"all time"));
+  fill("sessions",studyOn(today).map((x,i)=>h("li",{},h("div",{class:"main"},x.subject||"Study",h("small",{},"Started "+hhmm(x.start))),h("span",{class:"amt"},dur(x.secs)),
+    h("button",{class:"del","aria-label":"Delete session",onclick:()=>{const id="study-"+today+":"+i;if(armed!==id){armed=id;render();setTimeout(()=>{if(armed===id){armed=null;render()}},3000);return}armed=null;const left=studyOn(today).filter((_,n)=>n!==i);write("study-"+today,left.length?{k:"study",date:today,sessions:left}:null)}},armed==="study-"+today+":"+i?"Delete?":"✕"))).reverse(),"No sessions yet today.");
+  fill("studyweek",days.map(d=>h("li",{},h("div",{class:"main"},fmt(d,{weekday:"short",day:"numeric",month:"short"})),h("span",{class:"amt"},dur(secsOn(d))))),"");
+  tick();
+}
+$("ftm").addEventListener("submit",e=>{e.preventDefault();items.timer?stopTimer():startTimer()});
+$("ttoggle").onclick=()=>items.timer?stopTimer():startTimer();
+$("tdrop").onclick=()=>{if(ready){write("timer",null);$("subject").value="";$("tmsg").textContent="Timer discarded."}};
+setInterval(()=>{if(items.timer)tick()},1000);
+
 /* nav and forms */
-const views={today:"Today",habits:"Habits",calendar:"Calendar",todo:"To-do",cf:"Codeforces",projects:"Projects",exams:"Exams",goals:"Goals",budget:"Budget"};
+const views={today:"Today",habits:"Habits",calendar:"Calendar",todo:"To-do",cf:"Codeforces",projects:"Projects",exams:"Exams",timer:"Timer",goals:"Goals",budget:"Budget"};
 for(const[v,label]of Object.entries(views))$("nav").append(h("button",{id:"n-"+v,onclick:()=>{location.hash=v;show(v)}},label));
 function show(v){view=views[v]?v:"today";setTimeout(render);document.querySelectorAll("[data-v]").forEach(s=>s.hidden=s.dataset.v!==view);
   for(const k in views){if(k===view)$("n-"+k).setAttribute("aria-current","page");else $("n-"+k).removeAttribute("aria-current")}scrollTo(0,0)}
