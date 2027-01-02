@@ -154,6 +154,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
 .exam .top{display:flex;gap:10px;align-items:center}
 .exam ul{margin:6px 0 0 4px}
 .clock{font:600 clamp(44px,12vw,72px)/1.1 var(--disp);font-variant-numeric:tabular-nums;margin:6px 0 12px}
+#pop{position:fixed;z-index:20;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));width:260px;max-width:calc(100vw - 32px);background:var(--card);border:1px solid var(--acc);border-radius:18px;padding:14px;box-shadow:0 14px 40px #0009;animation:rise .35s ease-out}
+#pop .t{font:600 34px/1.2 var(--disp);font-variant-numeric:tabular-nums}
+#pop small{color:var(--mute);display:block}
+#pop.mini .more{display:none}
+#remind{margin:10px 0;padding:10px;border-radius:12px;background:#1f3a52}
+@media (max-width:640px){#pop{bottom:calc(72px + env(safe-area-inset-bottom,0px))}}
 @keyframes wave{to{transform:translateX(35px)}}
 .bottle::after{content:"";position:absolute;left:calc(50% - 3px);top:0;width:6px;height:100%;border-radius:3px;background:var(--water);opacity:0}
 .bottle.pour::after{animation:pour .8s ease-in}
@@ -161,6 +167,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.cloud,.fly{display:none}}
 </style>
 
+<aside id="pop" aria-label="Study timer" hidden>
+  <div class="row" style="justify-content:space-between"><small id="psub">Studying</small><button id="pmin" aria-label="Shrink timer">–</button></div>
+  <div class="t" id="pclock">00:00:00</div>
+  <div id="remind" role="alert" hidden><b>Time to drink water</b><small id="rtext"></small><div class="row" style="margin-top:8px"><button class="go" id="rdrank">I drank a glass</button><button id="rlater">Skip</button></div></div>
+  <div class="more"><small id="pdesk"></small><small id="pnext"></small></div>
+  <div class="row" style="margin-top:10px"><button class="go" id="pstop">Stop</button></div>
+</aside>
 <div class="app">
 <nav id="nav"><div class="brand">daybook<i>.</i></div></nav>
 <main>
@@ -238,7 +251,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--text);margin
     <form id="ftm" style="justify-content:center"><input class="grow" id="subject" maxlength="60" placeholder="What are you studying? (optional)" aria-label="Subject" style="max-width:320px"><button class="go" id="tstart">Start</button></form>
     <div class="row" style="justify-content:center"><button id="tdrop" hidden>Discard without saving</button></div>
     <p class="sub" id="tmsg" role="status" style="margin:10px 0 0"></p></div>
-  <h2>Your study time</h2><div class="stats three" id="tmstats"></div>
+  <p class="sub">While the timer runs you are counted as at your desk, with a water reminder every 30 minutes. Reminders only reach you while this app is open on screen.</p>
+  <h2>Your study and desk time</h2><div class="stats three" id="tmstats"></div>
   <h2>Today's sessions</h2><ul id="sessions"></ul>
   <h2>Last 7 days</h2><ul id="studyweek"></ul>
 </section>
@@ -693,7 +707,27 @@ const secsOn=d=>studyOn(d).reduce((a,x)=>a+x.secs,0);
 const elapsed=()=>items.timer?Math.max(0,Math.floor((Date.now()-items.timer.start)/1000)):0;
 const dur=n=>n<60?n+" sec":n<3600?Math.floor(n/60)+" min"+(n%60?" "+n%60+" sec":""):Math.floor(n/3600)+" h "+Math.floor(n%3600/60)+" min";
 const hhmm=t=>new Date(t).toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"});
-function startTimer(){if(!ready||items.timer)return;write("timer",{k:"timer",start:Date.now(),subject:$("subject").value.trim()});$("tmsg").textContent=""}
+const EVERY=1800;
+let audio=null,rang=0,lock=null;
+function beep(){try{if(!audio)return;audio.resume();[0,.25,.5].forEach(w=>{const o=audio.createOscillator(),v=audio.createGain(),at=audio.currentTime+w;o.frequency.value=880;v.gain.setValueAtTime(.15,at);v.gain.exponentialRampToValueAtTime(.001,at+.2);o.connect(v).connect(audio.destination);o.start(at);o.stop(at+.2)})}catch(e){}}
+async function keepAwake(){try{if(items.timer&&!lock&&document.visibilityState==="visible"){lock=await navigator.wakeLock.request("screen");lock.onrelease=()=>lock=null}else if(!items.timer&&lock){await lock.release();lock=null}}catch(e){}}
+function renderPop(){
+  const t=items.timer,n=elapsed(),due=Math.floor(n/EVERY);
+  $("pop").hidden=!t;if(!t){rang=0;return}
+  $("psub").textContent=t.subject?"Studying "+t.subject:"Studying";
+  $("pclock").textContent=$("clock").textContent;
+  $("pdesk").textContent="At your desk since "+hhmm(t.start);
+  $("pnext").textContent="Next water reminder in "+Math.ceil((EVERY-n%EVERY)/60)+" min";
+  const show=due>(t.ack||0);$("remind").hidden=!show;
+  if(show){$("rtext").textContent="You have been sitting for "+dur(due*EVERY)+". Stand up and stretch too.";if(due>rang){rang=due;beep()}}
+}
+const ack=()=>{if(ready&&items.timer)write("timer",{...items.timer,ack:Math.floor(elapsed()/EVERY)})};
+$("rlater").onclick=ack;
+$("rdrank").onclick=()=>{glass(1);ack()};
+$("pstop").onclick=()=>stopTimer();
+$("pmin").onclick=()=>{const m=$("pop").classList.toggle("mini");$("pmin").textContent=m?"+":"–";$("pmin").setAttribute("aria-label",m?"Expand timer":"Shrink timer")};
+document.addEventListener("visibilitychange",()=>{if(items.timer){tick();keepAwake()}});
+function startTimer(){if(!ready||items.timer)return;try{audio=audio||new AudioContext()}catch(e){}write("timer",{k:"timer",start:Date.now(),subject:$("subject").value.trim()});$("tmsg").textContent=""}
 function stopTimer(){
   const t=items.timer;if(!ready||!t)return;
   const secs=elapsed(),d=key(new Date(t.start));
@@ -704,6 +738,7 @@ function tick(){
   const n=elapsed(),on=!!items.timer,today=key(new Date());
   $("clock").textContent=[n/3600,n%3600/60,n%60].map(x=>pad(Math.floor(x))).join(":");
   $("tsum").textContent=on?"Studying now: "+$("clock").textContent:"Studied today: "+dur(secsOn(today));
+  renderPop();
 }
 function renderTimer(){
   const t=items.timer,today=key(new Date());
@@ -715,7 +750,7 @@ function renderTimer(){
   fill("sessions",studyOn(today).map((x,i)=>h("li",{},h("div",{class:"main"},x.subject||"Study",h("small",{},"Started "+hhmm(x.start))),h("span",{class:"amt"},dur(x.secs)),
     h("button",{class:"del","aria-label":"Delete session",onclick:()=>{const id="study-"+today+":"+i;if(armed!==id){armed=id;render();setTimeout(()=>{if(armed===id){armed=null;render()}},3000);return}armed=null;const left=studyOn(today).filter((_,n)=>n!==i);write("study-"+today,left.length?{k:"study",date:today,sessions:left}:null)}},armed==="study-"+today+":"+i?"Delete?":"✕"))).reverse(),"No sessions yet today.");
   fill("studyweek",days.map(d=>h("li",{},h("div",{class:"main"},fmt(d,{weekday:"short",day:"numeric",month:"short"})),h("span",{class:"amt"},dur(secsOn(d))))),"");
-  tick();
+  tick();keepAwake();
 }
 $("ftm").addEventListener("submit",e=>{e.preventDefault();items.timer?stopTimer():startTimer()});
 $("ttoggle").onclick=()=>items.timer?stopTimer():startTimer();
